@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Hearted feed</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
+  [hidden] { display: none !important; }
+  #scroller { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
+  #scroller::-webkit-scrollbar { display: none; }
+  .slide { position: relative; height: 100vh; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .slide .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .slide video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .slide.paused::after { content: '▶'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    font-size: 64px; opacity: .7; pointer-events: none; z-index: 3; }
+  .info { position: absolute; left: 14px; right: 14px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 2;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; }
+  .info a { pointer-events: auto; color: #fff; opacity: .85; font-size: 13px; }
+  .title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .stats { font-size: 13px; opacity: .95; margin: 2px 0 4px; white-space: pre; }
+  .msg { position: relative; z-index: 2; color: #ccc; padding: 20px; text-align: center; }
+  .msg a { color: #fff; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fe2c55; z-index: 2; }
+  #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 10px; z-index: 5;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #top button, #count { background: rgba(0,0,0,.45); color: #fff; border: none; border-radius: 999px; height: 36px;
+    padding: 0 12px; font: 600 13px system-ui, sans-serif; }
+  #top button.on { background: #fe2c55; }
+  #count { display: flex; align-items: center; }
+  #start { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; background: rgba(0,0,0,.65); text-align: center; padding: 20px; }
+  #start button { background: #fe2c55; color: #fff; border: none; border-radius: 999px; padding: 14px 28px;
+    font: 700 17px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="scroller"></div>
+<div id="top">
+  <button id="mute" aria-label="Mute">🔊</button>
+  <span id="count"></span>
+  <button id="auto" aria-label="Auto-scroll">⏬ Auto</button>
+</div>
+<div id="start">
+  <div id="startText">♥ Hearted videos</div>
+  <button id="startBtn" hidden>▶ Tap to play</button>
+</div>
+<script>
+(async () => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const scroller = $('scroller'), countEl = $('count'), muteBtn = $('mute'), autoBtn = $('auto');
+  const startEl = $('start'), startText = $('startText'), startBtn = $('startBtn');
+
+  const fmt = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
+  const fmtDate = d => {
+    const t = !d ? 0 : typeof d === 'number' ? d : Date.parse(String(d).replace(' ', 'T'));
+    return t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  };
+
+  // The video list lives in the link after "#d=" (never sent to this page's server)
+  async function decode(s) {
+    const kind = s[0];
+    let b64 = s.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+    b64 += '='.repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    if (kind === 'z') {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return JSON.parse(await new Response(stream).text());
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  let data;
+  try {
+    const d = new URLSearchParams(location.hash.slice(1)).get('d');
+    if (!d) throw new Error('empty');
+    data = await decode(d);
+  } catch (err) {
+    startText.textContent = 'This link has no videos in it (or got cut off when it was shared).';
+    return;
+  }
+
+  const origin = data.o;
+  const absUrl = u => { try { return new URL(u, origin).href; } catch { return u; } };
+  const items = (data.v || []).map(([src, thumb, title, views, likes, date, post]) => ({
+    src: absUrl(src), thumb: thumb ? absUrl(thumb) : '', title, views, likes, date, post: post ? absUrl(post) : ''
+  }));
+  if (!items.length) { startText.textContent = 'This link has no videos in it.'; return; }
+
+  startText.textContent = `♥ ${items.length} hearted video${items.length > 1 ? 's' : ''}`;
+  startBtn.hidden = false;
+
+  // One shared <video>, moved to whichever slide is on screen (keeps sound working on phones after the first tap)
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.preload = 'auto';
+  const bar = Object.assign(document.createElement('div'), { className: 'progress' });
+
+  let muted = false, started = false, current = null, skipTimer = null;
+  let auto = false;
+  try { auto = localStorage.getItem('vfeed-auto') === '1'; } catch {}
+  autoBtn.classList.toggle('on', auto);
+
+  const slides = items.map(d => {
+    const s = document.createElement('div');
+    s.className = 'slide';
+    s._d = d;
+    if (d.thumb) s.append(Object.assign(document.createElement('img'), { className: 'ph', src: d.thumb, alt: '', loading: 'lazy' }));
+    const info = document.createElement('div');
+    info.className = 'info';
+    const parts = [];
+    if (d.views != null) parts.push(`👁 ${fmt(d.views)}`);
+    if (d.likes != null) parts.push(`❤ ${fmt(d.likes)}`);
+    const date = fmtDate(d.date);
+    if (date) parts.push(`📅 ${date}`);
+    info.append(
+      Object.assign(document.createElement('div'), { className: 'title', textContent: d.title || '' }),
+      Object.assign(document.createElement('div'), { className: 'stats', textContent: parts.join('   ') })
+    );
+    if (d.post) info.append(Object.assign(document.createElement('a'), { href: d.post, target: '_blank', rel: 'noreferrer', textContent: 'Open post ↗' }));
+    s.append(info);
+    scroller.append(s);
+    return s;
+  });
+
+  function next() {
+    const i = slides.indexOf(current);
+    slides[i + 1]?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function activate(s) {
+    current = s;
+    clearTimeout(skipTimer);
+    countEl.textContent = `${slides.indexOf(s) + 1} / ${slides.length}`;
+    const d = s._d;
+    if (d.failed) {
+      video.pause();
+      if (auto && started) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
+      return;
+    }
+    if (video.parentNode !== s) s.insertBefore(video, s.querySelector('.info'));
+    if (bar.parentNode !== s) s.append(bar);
+    if (video.src !== d.src) {
+      video.poster = d.thumb || '';
+      video.src = d.src;
+      bar.style.width = '0';
+    }
+    video.muted = muted;
+    video.loop = !auto;
+    if (started) video.play().catch(() => s.classList.add('paused'));
+  }
+
+  const observer = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting && e.target !== current) activate(e.target);
+  }, { root: scroller, threshold: 0.6 });
+  slides.forEach(s => observer.observe(s));
+
+  video.addEventListener('play', () => current?.classList.remove('paused'));
+  video.addEventListener('pause', () => current?.classList.add('paused'));
+  video.addEventListener('timeupdate', () => {
+    bar.style.width = (video.duration ? (video.currentTime / video.duration) * 100 : 0) + '%';
+  });
+  video.addEventListener('ended', () => { if (auto) next(); });
+  video.addEventListener('error', () => {
+    if (!current || !video.getAttribute('src')) return;
+    const s = current;
+    s._d.failed = true;
+    video.removeAttribute('src');
+    video.load();
+    const msg = Object.assign(document.createElement('div'), { className: 'msg', textContent: 'This video couldn\'t be played. ' });
+    if (s._d.post) msg.append(Object.assign(document.createElement('a'), { href: s._d.post, target: '_blank', rel: 'noreferrer', textContent: 'Open post ↗' }));
+    s.querySelector('.info')?.replaceWith(msg);
+    if (auto) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
+  });
+
+  // Tap to pause / play
+  scroller.addEventListener('click', e => {
+    if (!started || e.target.closest('a')) return;
+    video.paused ? video.play().catch(() => {}) : video.pause();
+  });
+
+  startBtn.addEventListener('click', () => {
+    started = true;
+    startEl.hidden = true;
+    if (current) activate(current);
+    video.play().catch(() => {}); // this first tap unlocks sound on phones
+  });
+
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    video.muted = muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+  });
+
+  autoBtn.addEventListener('click', () => {
+    auto = !auto;
+    try { localStorage.setItem('vfeed-auto', auto ? '1' : '0'); } catch {}
+    autoBtn.classList.toggle('on', auto);
+    video.loop = !auto;
+    if (auto && video.ended) next();
+  });
+
+  document.addEventListener('keydown', e => {
+    const i = slides.indexOf(current);
+    if (e.key === 'ArrowDown') { slides[i + 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { slides[i - 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
+  });
+})();
+</script>
+</body>
+</html>
