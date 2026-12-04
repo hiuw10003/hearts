@@ -76,12 +76,15 @@
   }
 
   let data;
+  const d = new URLSearchParams(location.hash.slice(1)).get('d');
+  if (!d) {
+    startText.textContent = 'Your viewer is working! To watch videos, open a link made with 📱 Share link in ♥ Hearted.';
+    return;
+  }
   try {
-    const d = new URLSearchParams(location.hash.slice(1)).get('d');
-    if (!d) throw new Error('empty');
     data = await decode(d);
   } catch (err) {
-    startText.textContent = 'This link has no videos in it (or got cut off when it was shared).';
+    startText.textContent = `This link looks cut off or damaged (${d.length} characters received). Try sending it another way. (${err.message})`;
     return;
   }
 
