@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Hearted feed</title>
+<title>Hearted videos</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
   [hidden] { display: none !important; }
+
+  /* Feed */
   #scroller { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
   #scroller::-webkit-scrollbar { display: none; }
   .slide { position: relative; height: 100vh; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always;
@@ -27,47 +29,77 @@
   #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 10px; z-index: 5;
     display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
   #top > * { pointer-events: auto; }
+  #top .right { display: flex; gap: 8px; }
   #top button, #count { background: rgba(0,0,0,.45); color: #fff; border: none; border-radius: 999px; height: 36px;
-    padding: 0 12px; font: 600 13px system-ui, sans-serif; }
+    min-width: 36px; padding: 0 12px; font: 600 13px system-ui, sans-serif; }
   #top button.on { background: #fe2c55; }
+  #close { font-size: 17px !important; padding: 0 !important; width: 36px; }
   #count { display: flex; align-items: center; }
-  #start { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 14px; background: rgba(0,0,0,.65); text-align: center; padding: 20px; }
-  #start button { background: #fe2c55; color: #fff; border: none; border-radius: 999px; padding: 14px 28px;
-    font: 700 17px system-ui, sans-serif; }
+
+  /* Overview */
+  #overview { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background: #111; box-sizing: border-box;
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); }
+  .ohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 2px 14px; }
+  #otitle { font-size: 18px; font-weight: 700; }
+  #playAll { background: #fe2c55; color: #fff; border: none; border-radius: 999px; padding: 10px 18px;
+    font: 700 15px system-ui, sans-serif; cursor: pointer; }
+  .omsg { color: #bbb; padding: 40px 12px; text-align: center; }
+  #ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .ocard { background: #1b1b1b; border-radius: 10px; overflow: hidden; cursor: pointer; }
+  .ocard.last { outline: 2px solid #fe2c55; }
+  .ocard img { width: 100%; aspect-ratio: 9 / 16; object-fit: contain; background: #000; display: block; }
+  .ocard .m { padding: 6px 8px; }
+  .ocard .t { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ocard .s { font-size: 11px; color: #aaa; margin-top: 2px; }
 </style>
 </head>
 <body>
-<div id="scroller"></div>
-<div id="top">
+<div id="scroller" hidden></div>
+<div id="top" hidden>
   <button id="mute" aria-label="Mute">🔊</button>
   <span id="count"></span>
-  <button id="auto" aria-label="Auto-scroll">⏬ Auto</button>
+  <div class="right">
+    <button id="auto" aria-label="Auto-scroll">⏬ Auto</button>
+    <button id="close" aria-label="Back to all videos">✕</button>
+  </div>
 </div>
-<div id="start">
-  <div id="startText">♥ Hearted videos</div>
-  <button id="startBtn" hidden>▶ Tap to play</button>
+<div id="overview">
+  <div class="ohead">
+    <div id="otitle">♥ Hearted videos</div>
+    <button id="playAll" hidden>▶ Play all</button>
+  </div>
+  <div id="omsg" class="omsg" hidden></div>
+  <div id="ogrid"></div>
 </div>
 <script>
 (async () => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const scroller = $('scroller'), countEl = $('count'), muteBtn = $('mute'), autoBtn = $('auto');
-  const startEl = $('start'), startText = $('startText'), startBtn = $('startBtn');
+  const scroller = $('scroller'), topBar = $('top'), countEl = $('count');
+  const muteBtn = $('mute'), autoBtn = $('auto'), closeBtn = $('close');
+  const overview = $('overview'), otitle = $('otitle'), omsg = $('omsg'), ogrid = $('ogrid'), playAll = $('playAll');
 
   const fmt = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
   const fmtDate = d => {
     const t = !d ? 0 : typeof d === 'number' ? d : Date.parse(String(d).replace(' ', 'T'));
     return t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   };
+  const statsText = d => {
+    const parts = [];
+    if (d.views != null) parts.push(`👁 ${fmt(d.views)}`);
+    if (d.likes != null) parts.push(`❤ ${fmt(d.likes)}`);
+    const date = fmtDate(d.date);
+    if (date) parts.push(`📅 ${date}`);
+    return parts.join('   ');
+  };
+  const showMessage = text => { omsg.textContent = text; omsg.hidden = false; };
 
   // The video list lives in the link after "#d=" (never sent to this page's server)
   async function decode(s) {
     const kind = s[0];
     let b64 = s.slice(1).replace(/-/g, '+').replace(/_/g, '/');
     b64 += '='.repeat((4 - (b64.length % 4)) % 4);
-    const bin = atob(b64);
-    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     if (kind === 'z') {
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
       return JSON.parse(await new Response(stream).text());
@@ -75,16 +107,16 @@
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 
-  let data;
   const d = new URLSearchParams(location.hash.slice(1)).get('d');
   if (!d) {
-    startText.textContent = 'Your viewer is working! To watch videos, open a link made with 📱 Share link in ♥ Hearted.';
+    showMessage('Your viewer is working! To watch videos, open a link made with 📱 Share link in ♥ Hearted.');
     return;
   }
+  let data;
   try {
     data = await decode(d);
   } catch (err) {
-    startText.textContent = `This link looks cut off or damaged (${d.length} characters received). Try sending it another way. (${err.message})`;
+    showMessage(`This link looks cut off or damaged (${d.length} characters received). Try sending it another way. (${err.message})`);
     return;
   }
 
@@ -93,10 +125,46 @@
   const items = (data.v || []).map(([src, thumb, title, views, likes, date, post]) => ({
     src: absUrl(src), thumb: thumb ? absUrl(thumb) : '', title, views, likes, date, post: post ? absUrl(post) : ''
   }));
-  if (!items.length) { startText.textContent = 'This link has no videos in it.'; return; }
+  if (!items.length) { showMessage('This link has no videos in it.'); return; }
 
-  startText.textContent = `♥ ${items.length} hearted video${items.length > 1 ? 's' : ''}`;
-  startBtn.hidden = false;
+  otitle.textContent = `♥ ${items.length} hearted video${items.length > 1 ? 's' : ''}`;
+  playAll.hidden = false;
+
+  // ---------- Feed slides ----------
+  const slides = items.map(it => {
+    const s = document.createElement('div');
+    s.className = 'slide';
+    s._d = it;
+    if (it.thumb) s.append(Object.assign(document.createElement('img'), { className: 'ph', src: it.thumb, alt: '', loading: 'lazy' }));
+    const info = document.createElement('div');
+    info.className = 'info';
+    info.append(
+      Object.assign(document.createElement('div'), { className: 'title', textContent: it.title || '' }),
+      Object.assign(document.createElement('div'), { className: 'stats', textContent: statsText(it) })
+    );
+    if (it.post) info.append(Object.assign(document.createElement('a'), { href: it.post, target: '_blank', rel: 'noreferrer', textContent: 'Open post ↗' }));
+    s.append(info);
+    scroller.append(s);
+    return s;
+  });
+
+  // ---------- Overview cards ----------
+  const cards = items.map((it, i) => {
+    const c = document.createElement('div');
+    c.className = 'ocard';
+    const img = Object.assign(document.createElement('img'), { alt: '', loading: 'lazy' });
+    if (it.thumb) img.src = it.thumb;
+    const m = document.createElement('div');
+    m.className = 'm';
+    m.append(
+      Object.assign(document.createElement('div'), { className: 't', textContent: it.title || 'Untitled' }),
+      Object.assign(document.createElement('div'), { className: 's', textContent: statsText(it) })
+    );
+    c.append(img, m);
+    c.addEventListener('click', () => enterFeed(i));
+    ogrid.append(c);
+    return c;
+  });
 
   // One shared <video>, moved to whichever slide is on screen (keeps sound working on phones after the first tap)
   const video = document.createElement('video');
@@ -105,32 +173,10 @@
   video.preload = 'auto';
   const bar = Object.assign(document.createElement('div'), { className: 'progress' });
 
-  let muted = false, started = false, current = null, skipTimer = null;
+  let muted = false, current = null, skipTimer = null, inFeed = false, pushed = false;
   let auto = false;
   try { auto = localStorage.getItem('vfeed-auto') === '1'; } catch {}
   autoBtn.classList.toggle('on', auto);
-
-  const slides = items.map(d => {
-    const s = document.createElement('div');
-    s.className = 'slide';
-    s._d = d;
-    if (d.thumb) s.append(Object.assign(document.createElement('img'), { className: 'ph', src: d.thumb, alt: '', loading: 'lazy' }));
-    const info = document.createElement('div');
-    info.className = 'info';
-    const parts = [];
-    if (d.views != null) parts.push(`👁 ${fmt(d.views)}`);
-    if (d.likes != null) parts.push(`❤ ${fmt(d.likes)}`);
-    const date = fmtDate(d.date);
-    if (date) parts.push(`📅 ${date}`);
-    info.append(
-      Object.assign(document.createElement('div'), { className: 'title', textContent: d.title || '' }),
-      Object.assign(document.createElement('div'), { className: 'stats', textContent: parts.join('   ') })
-    );
-    if (d.post) info.append(Object.assign(document.createElement('a'), { href: d.post, target: '_blank', rel: 'noreferrer', textContent: 'Open post ↗' }));
-    s.append(info);
-    scroller.append(s);
-    return s;
-  });
 
   function next() {
     const i = slides.indexOf(current);
@@ -141,35 +187,73 @@
     current = s;
     clearTimeout(skipTimer);
     countEl.textContent = `${slides.indexOf(s) + 1} / ${slides.length}`;
-    const d = s._d;
-    if (d.failed) {
+    const it = s._d;
+    if (it.failed) {
       video.pause();
-      if (auto && started) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
+      if (auto && inFeed) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
       return;
     }
     if (video.parentNode !== s) s.insertBefore(video, s.querySelector('.info'));
     if (bar.parentNode !== s) s.append(bar);
-    if (video.src !== d.src) {
-      video.poster = d.thumb || '';
-      video.src = d.src;
+    if (video.src !== it.src) {
+      video.poster = it.thumb || '';
+      video.src = it.src;
       bar.style.width = '0';
     }
     video.muted = muted;
     video.loop = !auto;
-    if (started) video.play().catch(() => s.classList.add('paused'));
+    if (inFeed) video.play().catch(() => s.classList.add('paused'));
   }
 
   const observer = new IntersectionObserver(entries => {
-    for (const e of entries) if (e.isIntersecting && e.target !== current) activate(e.target);
+    for (const e of entries) if (inFeed && e.isIntersecting && e.target !== current) activate(e.target);
   }, { root: scroller, threshold: 0.6 });
   slides.forEach(s => observer.observe(s));
 
+  // ---------- Switching between overview and feed ----------
+  function enterFeed(i) {
+    inFeed = true;
+    overview.hidden = true;
+    scroller.hidden = false;
+    topBar.hidden = false;
+    if (!pushed) { history.pushState({ vfeed: 'feed' }, '', location.href); pushed = true; } // phone back button returns to overview
+    const s = slides[i] || slides[0];
+    s.scrollIntoView();
+    activate(s);
+    video.play().catch(() => {}); // this tap unlocks sound on phones
+  }
+
+  function showOverview() {
+    inFeed = false;
+    clearTimeout(skipTimer);
+    video.pause();
+    topBar.hidden = true;
+    overview.hidden = false;
+    cards.forEach(c => c.classList.remove('last'));
+    const card = cards[slides.indexOf(current)];
+    if (card) {
+      card.classList.add('last');
+      card.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  closeBtn.addEventListener('click', () => {
+    if (pushed) history.back(); // goes through popstate below
+    else showOverview();
+  });
+  window.addEventListener('popstate', () => {
+    pushed = false;
+    if (inFeed) showOverview();
+  });
+  playAll.addEventListener('click', () => enterFeed(0));
+
+  // ---------- Video events ----------
   video.addEventListener('play', () => current?.classList.remove('paused'));
-  video.addEventListener('pause', () => current?.classList.add('paused'));
+  video.addEventListener('pause', () => { if (inFeed) current?.classList.add('paused'); });
   video.addEventListener('timeupdate', () => {
     bar.style.width = (video.duration ? (video.currentTime / video.duration) * 100 : 0) + '%';
   });
-  video.addEventListener('ended', () => { if (auto) next(); });
+  video.addEventListener('ended', () => { if (auto && inFeed) next(); });
   video.addEventListener('error', () => {
     if (!current || !video.getAttribute('src')) return;
     const s = current;
@@ -179,20 +263,13 @@
     const msg = Object.assign(document.createElement('div'), { className: 'msg', textContent: 'This video couldn\'t be played. ' });
     if (s._d.post) msg.append(Object.assign(document.createElement('a'), { href: s._d.post, target: '_blank', rel: 'noreferrer', textContent: 'Open post ↗' }));
     s.querySelector('.info')?.replaceWith(msg);
-    if (auto) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
+    if (auto && inFeed) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
   });
 
   // Tap to pause / play
   scroller.addEventListener('click', e => {
-    if (!started || e.target.closest('a')) return;
+    if (!inFeed || e.target.closest('a')) return;
     video.paused ? video.play().catch(() => {}) : video.pause();
-  });
-
-  startBtn.addEventListener('click', () => {
-    started = true;
-    startEl.hidden = true;
-    if (current) activate(current);
-    video.play().catch(() => {}); // this first tap unlocks sound on phones
   });
 
   muteBtn.addEventListener('click', () => {
@@ -210,9 +287,11 @@
   });
 
   document.addEventListener('keydown', e => {
+    if (!inFeed) return;
     const i = slides.indexOf(current);
     if (e.key === 'ArrowDown') { slides[i + 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
     if (e.key === 'ArrowUp') { slides[i - 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
+    if (e.key === 'Escape') closeBtn.click();
   });
 })();
 </script>
