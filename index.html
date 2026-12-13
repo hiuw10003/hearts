@@ -11,16 +11,18 @@
   [hidden] { display: none !important; }
 
   /* Feed */
-  #scroller { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
-  #scroller::-webkit-scrollbar { display: none; }
-  .slide { position: relative; height: 100vh; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always;
+  /* In the feed the page itself scrolls (not a box on top of it), which is what lets Safari tuck its address bar away */
+  html.feed { scroll-snap-type: y mandatory; scrollbar-width: none; }
+  html.feed::-webkit-scrollbar { display: none; }
+  html.feed, html.feed body { height: auto; }
+  .slide { position: relative; height: 100vh; height: 100lvh; scroll-snap-align: start; scroll-snap-stop: always;
     display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .slide .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .slide video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .slide.paused::after { content: '▶'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     font-size: 64px; opacity: .7; pointer-events: none; z-index: 3; }
-  .info { position: absolute; left: 14px; right: 14px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 2;
-    text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; }
+  .info { position: absolute; left: calc(14px + env(safe-area-inset-left)); right: calc(14px + env(safe-area-inset-right));
+    bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 2;
   .info a { pointer-events: auto; color: #fff; opacity: .85; font-size: 13px; }
   .title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .who { font-size: 13px; opacity: .9; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -28,8 +30,8 @@
   .msg { position: relative; z-index: 2; color: #ccc; padding: 20px; text-align: center; }
   .msg a { color: #fff; }
   .progress { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fe2c55; z-index: 2; }
-  #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 10px; z-index: 5;
-    display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+  #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left));
+    right: calc(10px + env(safe-area-inset-right)); z-index: 5;
   #top > * { pointer-events: auto; }
   #top .right { display: flex; gap: 8px; }
   #top button, #count { background: rgba(0,0,0,.45); color: #fff; border: none; border-radius: 999px; height: 36px;
@@ -395,7 +397,7 @@
 
   const observer = new IntersectionObserver(entries => {
     for (const e of entries) if (inFeed && e.isIntersecting && e.target !== current) activate(e.target);
-  }, { root: scroller, threshold: 0.6 });
+  }, { threshold: 0.6 }); // the feed scrolls the whole page now
 
   // Rebuilds the feed only when the filters / sort changed since it was last built
   function buildFeed(lst) {
@@ -413,6 +415,7 @@
     if (feedList !== list) buildFeed(list);
     inFeed = true;
     overview.hidden = true;
+    document.documentElement.classList.add('feed');
     scroller.hidden = false;
     topBar.hidden = false;
     if (!pushed) { history.pushState({ vfeed: 'feed' }, '', location.href); pushed = true; } // phone back button returns to overview
@@ -428,6 +431,8 @@
     video.pause();
     topBar.hidden = true;
     overview.hidden = false;
+    scroller.hidden = true; // nothing left to scroll behind the overview
+    document.documentElement.classList.remove('feed');
     lastItem = current?._d || lastItem;
     cards.forEach(c => c.classList.toggle('last', c._d === lastItem));
     cards.find(c => c._d === lastItem)?.scrollIntoView({ block: 'center' });
@@ -510,7 +515,12 @@
     video.loop = !auto;
     if (auto && video.ended) next();
   });
-
+ 
+  // After rotating the phone, land back on the same video
+  matchMedia('(orientation: landscape)').addEventListener('change', () => {
+    if (inFeed) setTimeout(() => current?.scrollIntoView(), 350);
+  });
+ 
   document.addEventListener('keydown', e => {
     if (!inFeed) {
       if (e.key === 'Escape' && openKey) closePicker();
