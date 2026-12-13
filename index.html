@@ -6,6 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Hearted videos</title>
 <style>
+  *, *::before, *::after { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
   [hidden] { display: none !important; }
 
@@ -37,31 +38,61 @@
   #close { font-size: 17px !important; padding: 0 !important; width: 36px; }
   #count { display: flex; align-items: center; }
 
-  /* Overview */
-  #overview { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background: #111; box-sizing: border-box;
-    padding: calc(12px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); }
-  .ohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 2px 12px; }
-  #otitle { font-size: 18px; font-weight: 700; }
-  #playAll { background: #fe2c55; color: #fff; border: none; border-radius: 999px; padding: 10px 18px;
-    font: 700 15px system-ui, sans-serif; cursor: pointer; }
-  .omsg { color: #bbb; padding: 40px 12px; text-align: center; }
-  #ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
-  .ocard { background: #1b1b1b; border-radius: 10px; overflow: hidden; cursor: pointer; }
-  .ocard.last { outline: 2px solid #fe2c55; }
-  .ocard img { width: 100%; aspect-ratio: 9 / 16; object-fit: contain; background: #000; display: block; }
-  .ocard .m { padding: 6px 8px; }
-  .ocard .t { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ocard .a { font-size: 11px; color: #888; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ocard .s { font-size: 11px; color: #aaa; margin-top: 2px; }
-
-  /* Filters (16px text stops iPhone zooming in when you tap them) */
-  .filters { display: grid; gap: 8px; margin: 0 2px 14px; }
-  .frow { display: flex; gap: 8px; }
-  .frow select { flex: 1 1 0; min-width: 0; }
-  .filters input, .filters select, #clear { font: 16px system-ui, -apple-system, sans-serif; color: #eee; background: #222;
-    border: 1px solid #444; border-radius: 10px; padding: 8px 10px; box-sizing: border-box; }
-  .filters input { width: 100%; }
+  /* Overview: same look as the Hearted panel on the site */
+  #overview { position: fixed; inset: 0; z-index: 8; overflow-y: auto; overflow-x: hidden; background: #111; color: #eee;
+    padding: calc(8px + env(safe-area-inset-top)) 0 calc(28px + env(safe-area-inset-bottom)); }
+  .ohead { display: flex; align-items: center; gap: 10px; padding: 8px 18px 6px; }
+  #otitle { font-size: 18px; font-weight: 700; white-space: nowrap; }
+  #ocount { flex: 1; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #playAll { flex: none; background: #fe2c55; color: #fff; border: none; border-radius: 8px; padding: 8px 14px;
+    font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 18px; }
+  .bar input, .bar select, .bar button, .ppanel input, .ppanel button {
+    font: 14px system-ui, -apple-system, sans-serif; color: #eee; background: #222; border: 1px solid #444;
+    border-radius: 8px; padding: 7px 10px; }
+  #q { flex: 1 1 240px; min-width: 0; }
+  .pbtn, #sort { flex: 0 0 auto; min-width: 0; max-width: 240px; cursor: pointer; }
+  .pbtn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pbtn.on { border-color: #fe2c55; color: #fff; }
+  .pbtn.open { background: #333; }
   #clear { flex: none; cursor: pointer; }
+  .ppanel { margin: 2px 18px 8px; padding: 10px; background: #1a1a1a; border: 1px solid #333; border-radius: 10px; }
+  #pfind { width: 100%; margin-bottom: 8px; }
+  .plist { max-height: 280px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 12px; }
+  .pitem { display: flex; align-items: center; gap: 8px; padding: 6px 2px; cursor: pointer; min-width: 0; }
+  .pitem input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #fe2c55; flex: none; }
+  .pn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc { color: #888; font-size: 12px; }
+  .pnone { color: #888; padding: 6px 2px; }
+  .pfoot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .pfoot .spacer { flex: 1; }
+  #pcount { color: #999; font-size: 12px; }
+  .ppanel button.primary { background: #fe2c55; border-color: #fe2c55; color: #fff; font-weight: 600; }
+  .omsg { color: #999; padding: 40px 18px; text-align: center; }
+  #ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px; padding: 12px 18px 0; }
+  .ocard { background: #1b1b1b; border-radius: 10px; overflow: hidden; cursor: pointer; min-width: 0; }
+  .ocard.last { outline: 2px solid #fe2c55; }
+  @media (hover: hover) { .ocard:hover { outline: 2px solid #fe2c55; } }
+  .ocard img { width: 100%; aspect-ratio: 9 / 16; object-fit: contain; background: #000; display: block; }
+  .ocard .m { padding: 8px 10px; }
+  .ocard .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ocard .s { font-size: 12px; color: #bbb; margin-top: 2px; }
+  .ocard .a { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Phones */
+  @media (max-width: 600px) {
+    .ohead, .bar { padding-left: 12px; padding-right: 12px; }
+    .ppanel { margin-left: 12px; margin-right: 12px; }
+    #q { flex-basis: 100%; }
+    .pbtn, #sort { flex: 1 1 0; max-width: none; }
+    /* 16px text stops iPhone zooming in when you tap a box */
+    .bar input, .bar select, .bar button, .ppanel input, .ppanel button { font-size: 16px; }
+    .plist { grid-template-columns: 1fr; max-height: 45vh; }
+    #ogrid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; padding: 10px 12px 0; }
+    .ocard .m { padding: 6px 8px; }
+    .ocard .t { font-size: 13px; }
+    .ocard .s { font-size: 11px; }
+  }
 </style>
 </head>
 <body>
@@ -77,13 +108,14 @@
 <div id="overview">
   <div class="ohead">
     <div id="otitle">♥ Hearted videos</div>
+    <span id="ocount"></span>
     <button id="playAll" hidden>▶ Play all</button>
   </div>
-  <div id="filters" class="filters" hidden>
-    <input id="q" type="search" placeholder="Search title, idol or tag" autocomplete="off" spellcheck="false" enterkeyhint="search">
-    <div class="frow">
-      <select id="idol" aria-label="Idol"></select>
-      <select id="tag" aria-label="Tag"></select>
+  <div id="filters" hidden>
+    <div class="bar">
+      <input id="q" type="search" placeholder="Search title, idol or tag…" autocomplete="off" spellcheck="false" enterkeyhint="search">
+      <button id="idolBtn" class="pbtn" type="button"></button>
+      <button id="tagBtn" class="pbtn" type="button"></button>
       <select id="sort" aria-label="Sort">
         <option value="hearted">Recently hearted</option>
         <option value="views">Most views</option>
@@ -91,7 +123,17 @@
         <option value="newest">Newest</option>
         <option value="oldest">Oldest</option>
       </select>
-      <button id="clear" aria-label="Clear filters" hidden>✕</button>
+      <button id="clear" type="button" aria-label="Clear all filters" hidden>✕ Clear</button>
+    </div>
+    <div id="pickPanel" class="ppanel" hidden>
+      <input id="pfind" type="search" autocomplete="off" spellcheck="false">
+      <div id="plist" class="plist"></div>
+      <div class="pfoot">
+        <span id="pcount"></span>
+        <span class="spacer"></span>
+        <button id="pclear" type="button">Clear all</button>
+        <button id="papply" class="primary" type="button">Apply</button>
+      </div>
     </div>
   </div>
   <div id="omsg" class="omsg" hidden></div>
@@ -103,8 +145,10 @@
   const $ = id => document.getElementById(id);
   const scroller = $('scroller'), topBar = $('top'), countEl = $('count');
   const muteBtn = $('mute'), autoBtn = $('auto'), closeBtn = $('close');
-  const overview = $('overview'), otitle = $('otitle'), omsg = $('omsg'), ogrid = $('ogrid'), playAll = $('playAll');
-  const filtersEl = $('filters'), qInput = $('q'), idolSel = $('idol'), tagSel = $('tag'), sortSel = $('sort'), clearBtn = $('clear');
+  const overview = $('overview'), ocount = $('ocount'), omsg = $('omsg'), ogrid = $('ogrid'), playAll = $('playAll');
+  const filtersEl = $('filters'), qInput = $('q'), sortSel = $('sort'), clearBtn = $('clear');
+  const idolBtn = $('idolBtn'), tagBtn = $('tagBtn');
+  const pickPanel = $('pickPanel'), pfind = $('pfind'), plist = $('plist'), pcount = $('pcount');
 
   const fmt = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
   const toTime = d => (!d ? 0 : typeof d === 'number' ? d : Date.parse(String(d).replace(' ', 'T')) || 0);
@@ -122,6 +166,7 @@
     return parts.join('   ');
   };
   const div = (className, textContent) => Object.assign(document.createElement('div'), { className, textContent });
+  const span = (className, textContent) => Object.assign(document.createElement('span'), { className, textContent });
   const showMessage = text => { omsg.textContent = text; omsg.hidden = false; };
 
   // The video list lives in the link after "#d=" (never sent to this page's server)
@@ -169,33 +214,89 @@
 
   // ---------- Filters + sorting (remembered on this phone) ----------
   const PREFS_KEY = 'vfeed-filters';
-  const prefs = { q: '', idol: '', tag: '', sort: 'hearted' };
-  try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY)) || {}); } catch {}
+  const prefs = { q: '', idols: [], tags: [], sort: 'hearted' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+    prefs.q = saved.q || '';
+    prefs.sort = saved.sort || 'hearted';
+    prefs.idols = Array.isArray(saved.idols) ? saved.idols : saved.idol ? [saved.idol] : [];
+    prefs.tags = Array.isArray(saved.tags) ? saved.tags : saved.tag ? [saved.tag] : [];
+  } catch {}
   const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
 
-  function fillSelect(sel, key, prefKey, label) {
-    const counts = new Map();
-    for (const it of items) for (const n of it[key]) counts.set(n, (counts.get(n) || 0) + 1);
-    if (!counts.size) { sel.hidden = true; prefs[prefKey] = ''; return; } // older link: nothing to filter by
-    const cur = counts.has(prefs[prefKey]) ? prefs[prefKey] : '';
-    prefs[prefKey] = cur;
-    sel.replaceChildren(Object.assign(document.createElement('option'), { value: '', textContent: label }),
-      ...[...counts].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }))
-        .map(([n, c]) => Object.assign(document.createElement('option'), { value: n, textContent: `${n} (${c})` })));
-    sel.value = cur;
-  }
+  const countsOf = key => {
+    const m = new Map();
+    for (const it of items) for (const n of it[key]) m.set(n, (m.get(n) || 0) + 1);
+    return m;
+  };
+  const PICK = {
+    idols: { btn: idolBtn, label: 'Idols', find: 'Find an idol…', counts: countsOf('idols') },
+    tags: { btn: tagBtn, label: 'Tags', find: 'Find a tag…', counts: countsOf('tags') }
+  };
+  for (const key of ['idols', 'tags']) prefs[key] = prefs[key].filter(n => PICK[key].counts.has(n)); // not in this link
 
   function visible() {
     const words = norm(prefs.q).split(/\s+/).filter(Boolean);
+    const idols = new Set(prefs.idols), tags = new Set(prefs.tags);
     const key = {
       hearted: it => it.hearted, views: it => it.views || 0, likes: it => it.likes || 0,
       newest: it => toTime(it.date), oldest: it => -(toTime(it.date) || Infinity) // unknown dates go last
     }[prefs.sort] || (it => it.hearted);
     return items
-      .filter(it => (!prefs.idol || it.idols.includes(prefs.idol))
-        && (!prefs.tag || it.tags.includes(prefs.tag))
+      .filter(it => (!idols.size || it.idols.some(n => idols.has(n)))
+        && (!tags.size || it.tags.some(n => tags.has(n)))
         && (!words.length || words.every(w => it.hay.includes(w))))
       .sort((a, b) => key(b) - key(a) || b.hearted - a.hearted);
+  }
+
+  // ---------- Idol / tag pickers (tick, then Apply; nothing ticked = all) ----------
+  let openKey = null, pending = new Set();
+
+  function updatePickButtons() {
+    for (const [key, p] of Object.entries(PICK)) {
+      const n = prefs[key].length;
+      p.btn.textContent = `${p.label}${n ? ` · ${n}` : ''} ▾`;
+      p.btn.classList.toggle('on', n > 0);
+      p.btn.classList.toggle('open', openKey === key);
+      p.btn.hidden = !p.counts.size; // older links have no idols / tags
+    }
+  }
+
+  const updatePickCount = () => { pcount.textContent = pending.size ? `${pending.size} ticked` : 'Nothing ticked = all'; };
+
+  function renderPickList() {
+    const f = norm(pfind.value);
+    const entries = [...PICK[openKey].counts]
+      .filter(([n]) => !f || norm(n).includes(f))
+      .sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }));
+    plist.replaceChildren(...entries.map(([n, c]) => {
+      const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: pending.has(n) });
+      cb.addEventListener('change', () => { cb.checked ? pending.add(n) : pending.delete(n); updatePickCount(); });
+      const label = document.createElement('label');
+      label.className = 'pitem';
+      label.append(cb, span('pn', n), span('pc', String(c)));
+      return label;
+    }));
+    if (!entries.length) plist.append(div('pnone', 'No matches'));
+    updatePickCount();
+  }
+
+  function openPicker(key) {
+    if (openKey === key) { closePicker(); return; }
+    openKey = key;
+    pending = new Set(prefs[key]);
+    pfind.value = '';
+    pfind.placeholder = PICK[key].find;
+    renderPickList();
+    pickPanel.hidden = false;
+    updatePickButtons();
+    if (matchMedia('(hover: hover)').matches) pfind.focus(); // not on phones (would pop up the keyboard)
+  }
+
+  function closePicker() {
+    openKey = null;
+    pickPanel.hidden = true;
+    updatePickButtons();
   }
 
   // ---------- Overview cards ----------
@@ -203,12 +304,11 @@
 
   function renderOverview() {
     list = visible();
-    const on = !!(prefs.q || prefs.idol || prefs.tag);
-    otitle.textContent = on
-      ? `♥ ${list.length} of ${items.length}`
-      : `♥ ${items.length} hearted video${items.length > 1 ? 's' : ''}`;
+    const on = !!(prefs.q || prefs.idols.length || prefs.tags.length);
+    ocount.textContent = on ? `${list.length} of ${items.length}` : `${items.length} video${items.length > 1 ? 's' : ''}`;
     playAll.hidden = !list.length;
     clearBtn.hidden = !on;
+    updatePickButtons();
     if (list.length) omsg.hidden = true;
     else showMessage('Nothing matches these filters.');
     cards = list.map((it, i) => {
@@ -218,9 +318,9 @@
       const img = Object.assign(document.createElement('img'), { alt: '', loading: 'lazy' });
       if (it.thumb) img.src = it.thumb;
       const m = div('m');
-      m.append(div('t', it.title || 'Untitled'));
+      m.append(div('t', it.title || 'Untitled'), div('s', statsText(it)));
       if (it.idols.length) m.append(div('a', it.idols.join(' · ')));
-      m.append(div('s', statsText(it)));
+      if (it.tags.length) m.append(div('a', '🏷 ' + it.tags.join(', ')));
       c.append(img, m);
       c.addEventListener('click', () => enterFeed(i));
       return c;
@@ -309,6 +409,7 @@
 
   // ---------- Switching between overview and feed ----------
   function enterFeed(i) {
+    closePicker();
     if (feedList !== list) buildFeed(list);
     inFeed = true;
     overview.hidden = true;
@@ -348,14 +449,29 @@
     clearTimeout(qTimer);
     qTimer = setTimeout(() => { prefs.q = qInput.value; savePrefs(); renderOverview(); }, 200);
   });
-  idolSel.addEventListener('change', () => { prefs.idol = idolSel.value; savePrefs(); renderOverview(); });
-  tagSel.addEventListener('change', () => { prefs.tag = tagSel.value; savePrefs(); renderOverview(); });
   sortSel.addEventListener('change', () => { prefs.sort = sortSel.value; savePrefs(); renderOverview(); });
+  idolBtn.addEventListener('click', () => openPicker('idols'));
+  tagBtn.addEventListener('click', () => openPicker('tags'));
+  pfind.addEventListener('input', renderPickList);
+  $('pclear').addEventListener('click', () => { pending.clear(); renderPickList(); });
+  $('papply').addEventListener('click', () => {
+    prefs[openKey] = [...pending];
+    savePrefs();
+    closePicker();
+    renderOverview();
+  });
   clearBtn.addEventListener('click', () => {
-    prefs.q = prefs.idol = prefs.tag = '';
-    qInput.value = idolSel.value = tagSel.value = '';
+    prefs.q = '';
+    prefs.idols = [];
+    prefs.tags = [];
+    qInput.value = '';
+    closePicker();
     savePrefs();
     renderOverview();
+  });
+  // Tapping anywhere else closes the picker without applying
+  document.addEventListener('pointerdown', e => {
+    if (openKey && !pickPanel.contains(e.target) && !e.target.closest('.pbtn')) closePicker();
   });
 
   // ---------- Video events ----------
@@ -396,7 +512,10 @@
   });
 
   document.addEventListener('keydown', e => {
-    if (!inFeed) return;
+    if (!inFeed) {
+      if (e.key === 'Escape' && openKey) closePicker();
+      return;
+    }
     const i = slides.indexOf(current);
     if (e.key === 'ArrowDown') { slides[i + 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
     if (e.key === 'ArrowUp') { slides[i - 1]?.scrollIntoView({ behavior: 'smooth' }); e.preventDefault(); }
@@ -407,8 +526,6 @@
   filtersEl.hidden = false;
   qInput.value = prefs.q;
   sortSel.value = prefs.sort;
-  fillSelect(idolSel, 'idols', 'idol', 'All idols');
-  fillSelect(tagSel, 'tags', 'tag', 'All tags');
   renderOverview();
 })();
 </script>
