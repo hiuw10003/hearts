@@ -10,8 +10,7 @@
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
   [hidden] { display: none !important; }
 
-  /* Feed */
-  /* In the feed the page itself scrolls (not a box on top of it), which is what lets Safari tuck its address bar away */
+  /* Feed: the page itself scrolls (not a box on top of it), which is what lets Safari tuck its address bar away */
   html.feed { scroll-snap-type: y mandatory; scrollbar-width: none; }
   html.feed::-webkit-scrollbar { display: none; }
   html.feed, html.feed body { height: auto; }
@@ -23,6 +22,7 @@
     font-size: 64px; opacity: .7; pointer-events: none; z-index: 3; }
   .info { position: absolute; left: calc(14px + env(safe-area-inset-left)); right: calc(14px + env(safe-area-inset-right));
     bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 2;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; }
   .info a { pointer-events: auto; color: #fff; opacity: .85; font-size: 13px; }
   .title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .who { font-size: 13px; opacity: .9; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -32,6 +32,7 @@
   .progress { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fe2c55; z-index: 2; }
   #top { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left));
     right: calc(10px + env(safe-area-inset-right)); z-index: 5;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
   #top > * { pointer-events: auto; }
   #top .right { display: flex; gap: 8px; }
   #top button, #count { background: rgba(0,0,0,.45); color: #fff; border: none; border-radius: 999px; height: 36px;
@@ -395,9 +396,10 @@
     if (inFeed) video.play().catch(() => s.classList.add('paused'));
   }
 
+  // Watches the page itself (the feed scrolls the whole page)
   const observer = new IntersectionObserver(entries => {
     for (const e of entries) if (inFeed && e.isIntersecting && e.target !== current) activate(e.target);
-  }, { threshold: 0.6 }); // the feed scrolls the whole page now
+  }, { threshold: 0.6 });
 
   // Rebuilds the feed only when the filters / sort changed since it was last built
   function buildFeed(lst) {
@@ -515,12 +517,12 @@
     video.loop = !auto;
     if (auto && video.ended) next();
   });
- 
+
   // After rotating the phone, land back on the same video
   matchMedia('(orientation: landscape)').addEventListener('change', () => {
     if (inFeed) setTimeout(() => current?.scrollIntoView(), 350);
   });
- 
+
   document.addEventListener('keydown', e => {
     if (!inFeed) {
       if (e.key === 'Escape' && openKey) closePicker();
