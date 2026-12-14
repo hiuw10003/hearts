@@ -49,6 +49,9 @@
   #ocount { flex: 1; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #playAll { flex: none; background: #fe2c55; color: #fff; border: none; border-radius: 8px; padding: 8px 14px;
     font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  #shuffle { flex: none; background: #222; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 7px 11px;
+    font: 14px system-ui, sans-serif; cursor: pointer; }
+  #shuffle.on { background: #3a1520; border-color: #fe2c55; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 18px; }
   .bar input, .bar select, .bar button, .ppanel input, .ppanel button {
     font: 14px system-ui, -apple-system, sans-serif; color: #eee; background: #222; border: 1px solid #444;
@@ -112,6 +115,7 @@
   <div class="ohead">
     <div id="otitle">♥ Hearted videos</div>
     <span id="ocount"></span>
+    <button id="shuffle" type="button" aria-pressed="false" hidden>🔀</button>
     <button id="playAll" hidden>▶ Play all</button>
   </div>
   <div id="filters" hidden>
@@ -149,6 +153,7 @@
   const scroller = $('scroller'), topBar = $('top'), countEl = $('count');
   const muteBtn = $('mute'), autoBtn = $('auto'), closeBtn = $('close');
   const overview = $('overview'), ocount = $('ocount'), omsg = $('omsg'), ogrid = $('ogrid'), playAll = $('playAll');
+  const shuffleBtn = $('shuffle');
   const filtersEl = $('filters'), qInput = $('q'), sortSel = $('sort'), clearBtn = $('clear');
   const idolBtn = $('idolBtn'), tagBtn = $('tagBtn');
   const pickPanel = $('pickPanel'), pfind = $('pfind'), plist = $('plist'), pcount = $('pcount');
@@ -252,6 +257,26 @@
       .sort((a, b) => key(b) - key(a) || b.hearted - a.hearted);
   }
 
+  // ---------- Shuffle (play in random order; the grid keeps its sort) ----------
+  let shuffle = false;
+  try { shuffle = localStorage.getItem('vfeed-shuffle') === '1'; } catch {}
+  const shuffled = arr => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  function updateShuffle() {
+    shuffleBtn.classList.toggle('on', shuffle);
+    shuffleBtn.setAttribute('aria-pressed', String(shuffle));
+    shuffleBtn.title = shuffle ? 'Shuffle is on (tap to play in order)' : 'Play in random order';
+    playAll.textContent = shuffle ? '▶ Shuffle' : '▶ Play all';
+  }
+  shuffleBtn.addEventListener('click', () => {
+    shuffle = !shuffle;
+    try { localStorage.setItem('vfeed-shuffle', shuffle ? '1' : '0'); } catch {}
+    updateShuffle();
+  });
+
   // ---------- Idol / tag pickers (tick, then Apply; nothing ticked = all) ----------
   let openKey = null, pending = new Set();
 
@@ -310,6 +335,7 @@
     const on = !!(prefs.q || prefs.idols.length || prefs.tags.length);
     ocount.textContent = on ? `${list.length} of ${items.length}` : `${items.length} video${items.length > 1 ? 's' : ''}`;
     playAll.hidden = !list.length;
+    shuffleBtn.hidden = !list.length;
     clearBtn.hidden = !on;
     updatePickButtons();
     if (list.length) omsg.hidden = true;
@@ -401,7 +427,7 @@
     for (const e of entries) if (inFeed && e.isIntersecting && e.target !== current) activate(e.target);
   }, { threshold: 0.6 });
 
-  // Rebuilds the feed only when the filters / sort changed since it was last built
+  // Builds the feed slides for a list of videos
   function buildFeed(lst) {
     observer.disconnect();
     slides = lst.map(makeSlide);
@@ -412,16 +438,25 @@
   }
 
   // ---------- Switching between overview and feed ----------
+  // i = the card tapped, or null for "Play all"
   function enterFeed(i) {
     closePicker();
-    if (feedList !== list) buildFeed(list);
+    let start = i ?? 0;
+    if (shuffle) { // a new random order each time; a tapped video plays first
+      const first = i == null ? null : list[i];
+      const rest = shuffled(list.filter(it => it !== first));
+      buildFeed(first ? [first, ...rest] : rest);
+      start = 0;
+    } else if (feedList !== list) {
+      buildFeed(list); // filters / sort changed (or the last feed was shuffled)
+    }
     inFeed = true;
     overview.hidden = true;
     document.documentElement.classList.add('feed');
     scroller.hidden = false;
     topBar.hidden = false;
     if (!pushed) { history.pushState({ vfeed: 'feed' }, '', location.href); pushed = true; } // phone back button returns to overview
-    const s = slides[i] || slides[0];
+    const s = slides[start] || slides[0];
     s.scrollIntoView();
     activate(s);
     video.play().catch(() => {}); // this tap unlocks sound on phones
@@ -448,7 +483,7 @@
     pushed = false;
     if (inFeed) showOverview();
   });
-  playAll.addEventListener('click', () => enterFeed(0));
+  playAll.addEventListener('click', () => enterFeed(null));
 
   // ---------- Filter controls ----------
   let qTimer;
@@ -538,6 +573,7 @@
   filtersEl.hidden = false;
   qInput.value = prefs.q;
   sortSel.value = prefs.sort;
+  updateShuffle();
   renderOverview();
 })();
 </script>
