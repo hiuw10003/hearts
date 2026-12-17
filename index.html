@@ -10,12 +10,20 @@
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; overscroll-behavior: none; }
   [hidden] { display: none !important; }
 
-  /* Feed: the page itself scrolls (not a box on top of it), which is what lets Safari tuck its address bar away */
-  html.feed { scroll-snap-type: y mandatory; scrollbar-width: none; }
-  html.feed::-webkit-scrollbar { display: none; }
-  html.feed, html.feed body { height: auto; }
-  .slide { position: relative; height: 100vh; height: 100lvh; scroll-snap-align: start; scroll-snap-stop: always;
+  /* Feed, portrait: scrolls inside its own full-screen box (exactly the visible height, so no offset) */
+  #scroller { position: fixed; inset: 0; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none;
+    overscroll-behavior: contain; }
+  #scroller::-webkit-scrollbar { display: none; }
+  .slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always;
     display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  /* Feed, landscape: the page itself scrolls, which is what lets Safari tuck its address bar away */
+  @media (orientation: landscape) {
+    #scroller { position: static; overflow: visible; scroll-snap-type: none; }
+    .slide { height: 100vh; height: 100lvh; }
+    html.feed { scroll-snap-type: y mandatory; scrollbar-width: none; }
+    html.feed::-webkit-scrollbar { display: none; }
+    html.feed, html.feed body { height: auto; }
+  }
   .slide .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .slide video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .slide.paused::after { content: '▶'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -220,6 +228,9 @@
   });
   if (!items.length) { showMessage('This link has no videos in it.'); return; }
 
+  // Open the connection to the video site early, so the first video starts sooner
+  try { document.head.append(Object.assign(document.createElement('link'), { rel: 'preconnect', href: new URL(origin).origin })); } catch {}
+
   // ---------- Filters + sorting (remembered on this phone) ----------
   const PREFS_KEY = 'vfeed-filters';
   const prefs = { q: '', idols: [], tags: [], sort: 'hearted' };
@@ -382,59 +393,148 @@
     return s;
   }
 
-  // One shared <video>, moved to whichever slide is on screen (keeps sound working on phones after the first tap)
-  const video = document.createElement('video');
-  video.playsInline = true;
-  video.setAttribute('playsinline', '');
-  video.preload = 'auto';
-  const bar = Object.assign(document.createElement('div'), { className: 'progress' });
-
   let slides = [], feedList = null;
-  let muted = false, current = null, skipTimer = null, inFeed = false, pushed = false;
+  let muted = false, current = null, skipTimer = null, inFeed = false, pushed = false, jumping = false;
   let auto = false;
   try { auto = localStorage.getItem('vfeed-auto') === '1'; } catch {}
   autoBtn.classList.toggle('on', auto);
+
+  const bar = Object.assign(document.createElement('div'), { className: 'progress' });
+
+  // ---------- Players: previous, current and next, so the next video is already loading while you watch ----------
+  let activeV = null;
+  const pool = Array.from({ length: 3 }, () => {
+    const v = document.createElement('video');
+    v.playsInline = true;
+    v.setAttribute('playsinline', '');
+    v.preload = 'auto';
+    v._slide = null;
+    v.addEventListener('play', () => { if (v === activeV) current?.classList.remove('paused'); });
+    v.addEventListener('pause', () => { if (v === activeV && inFeed && !v.ended) current?.classList.add('paused'); });
+    v.addEventListener('timeupdate', () => {
+      if (v === activeV) bar.style.width = (v.duration ? (v.currentTime / v.duration) * 100 : 0) + '%';
+    });
+    v.addEventListener('ended', () => { if (v === activeV && auto && inFeed) next(); });
+    v.addEventListener('error', () => onVideoError(v));
+    return v;
+  });
+
+  function release(v) {
+    v.pause();
+    v._slide = null;
+    v._warm = false;
+    v.remove();
+    if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); }
+  }
+
+  function attach(v, s) {
+    v.pause();
+    v._slide = s;
+    v._warm = false;
+    v.poster = s._d.thumb || '';
+    v.src = s._d.src;
+    v.loop = !auto;
+    s.insertBefore(v, s.querySelector('.info, .msg'));
+  }
+
+  // Puts players on the current, next and previous videos (reusing ones that are already there)
+  function arrange(i) {
+    const want = [i, i + 1, i - 1].map(j => slides[j]).filter(s => s && !s._d.failed);
+    const free = pool.filter(v => !want.includes(v._slide));
+    for (const s of want) {
+      if (pool.some(v => v._slide === s)) continue;
+      const v = free.shift();
+      if (v) attach(v, s);
+    }
+  }
+
+  // Starts loading a neighbour: a silent play-then-pause makes iPhones actually download it
+  function warm(v) {
+    v._warm = true;
+    v.muted = true;
+    v.play().then(() => { if (v !== activeV) v.pause(); }).catch(() => {});
+  }
+
+  // On iPhone only players started by a tap may play sound: a tap into the feed unlocks all of them
+  function unlockAll(active) {
+    for (const v of pool) {
+      if (v === active || !v.getAttribute('src')) continue;
+      v.muted = false;
+      const p = v.play();
+      v.pause();
+      p?.catch?.(() => {});
+    }
+  }
+
+  function onVideoError(v) {
+    const s = v._slide;
+    if (!s || !v.getAttribute('src')) return;
+    s._d.failed = true;
+    release(v);
+    s.querySelector('.info')?.replaceWith(failedMsg(s._d));
+    if (s === current) {
+      activeV = null;
+      if (auto && inFeed) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
+    }
+  }
 
   function next() {
     const i = slides.indexOf(current);
     slides[i + 1]?.scrollIntoView({ behavior: 'smooth' });
   }
 
-  function activate(s) {
+  function activate(s, tap = false) {
     current = s;
     clearTimeout(skipTimer);
-    countEl.textContent = `${slides.indexOf(s) + 1} / ${slides.length}`;
-    const it = s._d;
-    if (it.failed) {
-      video.pause();
+    const i = slides.indexOf(s);
+    countEl.textContent = `${i + 1} / ${slides.length}`;
+    arrange(i);
+    const prev = activeV;
+    const v = pool.find(x => x._slide === s) || null;
+    activeV = v;
+    for (const x of pool) if (x !== v && !x.paused) x.pause();
+    if (tap) unlockAll(v);
+    if (!v) { // this video couldn't be played
       if (auto && inFeed) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
       return;
     }
-    if (video.parentNode !== s) s.insertBefore(video, s.querySelector('.info'));
-    if (bar.parentNode !== s) s.append(bar);
-    if (video.src !== it.src) {
-      video.poster = it.thumb || '';
-      video.src = it.src;
-      bar.style.width = '0';
-    }
-    video.muted = muted;
-    video.loop = !auto;
-    if (inFeed) video.play().catch(() => s.classList.add('paused'));
+    s.append(bar);
+    bar.style.width = '0';
+    v.muted = muted;
+    v.loop = !auto;
+    if (v !== prev) { try { v.currentTime = 0; } catch {} } // a newly reached video starts from the beginning
+    if (inFeed) v.play().catch(() => s.classList.add('paused'));
+    for (const x of pool) if (x !== v && x._slide && !x._warm) warm(x);
   }
 
-  // Watches the page itself (the feed scrolls the whole page)
+  // Watches what's on screen (works for both the portrait box and the landscape page)
   const observer = new IntersectionObserver(entries => {
-    for (const e of entries) if (inFeed && e.isIntersecting && e.target !== current) activate(e.target);
+    for (const e of entries) if (inFeed && !jumping && e.isIntersecting && e.target !== current) activate(e.target);
   }, { threshold: 0.6 });
 
-  // Builds the feed slides for a list of videos
   function buildFeed(lst) {
     observer.disconnect();
+    pool.forEach(release);
+    activeV = null;
     slides = lst.map(makeSlide);
     scroller.replaceChildren(...slides);
     slides.forEach(s => observer.observe(s));
     feedList = lst;
     current = null;
+  }
+
+  // Safari "re-snaps" to the last video it was on when the feed reappears or rotates.
+  // Turn snapping off for a moment, jump, then turn it back on.
+  function jumpTo(s) {
+    jumping = true;
+    const snappers = [document.documentElement, scroller];
+    snappers.forEach(n => { n.style.scrollSnapType = 'none'; });
+    s.scrollIntoView();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      s.scrollIntoView();
+      snappers.forEach(n => { n.style.scrollSnapType = ''; });
+      jumping = false;
+    }));
   }
 
   // ---------- Switching between overview and feed ----------
@@ -457,15 +557,14 @@
     topBar.hidden = false;
     if (!pushed) { history.pushState({ vfeed: 'feed' }, '', location.href); pushed = true; } // phone back button returns to overview
     const s = slides[start] || slides[0];
-    s.scrollIntoView();
-    activate(s);
-    video.play().catch(() => {}); // this tap unlocks sound on phones
+    jumpTo(s);
+    activate(s, true); // this tap also unlocks sound on phones
   }
 
   function showOverview() {
     inFeed = false;
     clearTimeout(skipTimer);
-    video.pause();
+    pool.forEach(v => v.pause());
     topBar.hidden = true;
     overview.hidden = false;
     scroller.hidden = true; // nothing left to scroll behind the overview
@@ -516,32 +615,16 @@
     if (openKey && !pickPanel.contains(e.target) && !e.target.closest('.pbtn')) closePicker();
   });
 
-  // ---------- Video events ----------
-  video.addEventListener('play', () => current?.classList.remove('paused'));
-  video.addEventListener('pause', () => { if (inFeed) current?.classList.add('paused'); });
-  video.addEventListener('timeupdate', () => {
-    bar.style.width = (video.duration ? (video.currentTime / video.duration) * 100 : 0) + '%';
-  });
-  video.addEventListener('ended', () => { if (auto && inFeed) next(); });
-  video.addEventListener('error', () => {
-    if (!current || !video.getAttribute('src')) return;
-    const s = current;
-    s._d.failed = true;
-    video.removeAttribute('src');
-    video.load();
-    s.querySelector('.info')?.replaceWith(failedMsg(s._d));
-    if (auto && inFeed) skipTimer = setTimeout(() => { if (current === s) next(); }, 1200);
-  });
-
+  // ---------- Feed controls ----------
   // Tap to pause / play
   scroller.addEventListener('click', e => {
-    if (!inFeed || e.target.closest('a')) return;
-    video.paused ? video.play().catch(() => {}) : video.pause();
+    if (!inFeed || e.target.closest('a') || !activeV) return;
+    activeV.paused ? activeV.play().catch(() => {}) : activeV.pause();
   });
 
   muteBtn.addEventListener('click', () => {
     muted = !muted;
-    video.muted = muted;
+    if (activeV) activeV.muted = muted;
     muteBtn.textContent = muted ? '🔇' : '🔊';
   });
 
@@ -549,13 +632,13 @@
     auto = !auto;
     try { localStorage.setItem('vfeed-auto', auto ? '1' : '0'); } catch {}
     autoBtn.classList.toggle('on', auto);
-    video.loop = !auto;
-    if (auto && video.ended) next();
+    pool.forEach(v => { v.loop = !auto; });
+    if (auto && activeV?.ended) next();
   });
 
   // After rotating the phone, land back on the same video
   matchMedia('(orientation: landscape)').addEventListener('change', () => {
-    if (inFeed) setTimeout(() => current?.scrollIntoView(), 350);
+    if (inFeed && current) setTimeout(() => jumpTo(current), 350);
   });
 
   document.addEventListener('keydown', e => {
